@@ -8,15 +8,18 @@
  */
 
 const NUMBERS = [
-  [3, 11, 15, 29, 35, 44],
-  [7, 9, 23, 28, 33, 41]
+  [13, 14, 24, 41, 42, 45],
+  [21, 23, 30, 35, 36, 41],
+  [7, 9, 24, 25, 35, 38],
+  [5, 10, 18, 23, 27, 28],
+  [5, 6, 11, 16, 26, 40],
 ];
 
 export default async ({ purchaseManual }) => {
-  console.log('=== 02-manual-fixed-numbers 시작 ===');
-  console.log('고정 번호로 수동 구매를 진행합니다.');
+  console.log("=== 02-manual-fixed-numbers 시작 ===");
+  console.log("고정 번호로 수동 구매를 진행합니다.");
 
   const purchased = await purchaseManual(NUMBERS);
 
-  console.log('구매 완료:', purchased);
+  console.log("구매 완료:", purchased);
 };
