@@ -49811,6 +49811,18 @@ var hasOwn = hasown;
 var populate = populate$1;
 
 /**
+ * Escape CR, LF, and `"` in a multipart `name`/`filename` parameter, so a field
+ * name or filename can not break out of its header line to inject headers or
+ * smuggle additional parts. Matches the WHATWG HTML multipart/form-data encoding.
+ *
+ * @param {string} str - the parameter value to escape
+ * @returns {string} the escaped value
+ */
+function escapeHeaderParam(str) {
+  return String(str).replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/"/g, '%22');
+}
+
+/**
  * Create readable "multipart/form-data" streams.
  * Can be used to submit forms
  * and file uploads to other web applications.
@@ -49975,7 +49987,7 @@ FormData$1.prototype._multiPartHeader = function (field, value, options) {
   var contents = '';
   var headers = {
     // add custom disposition as third element or keep it two elements if not
-    'Content-Disposition': ['form-data', 'name="' + field + '"'].concat(contentDisposition || []),
+    'Content-Disposition': ['form-data', 'name="' + escapeHeaderParam(field) + '"'].concat(contentDisposition || []),
     // if no content type. allow it to be empty array
     'Content-Type': [].concat(contentType || [])
   };
@@ -50029,7 +50041,7 @@ FormData$1.prototype._getContentDisposition = function (value, options) { // esl
   }
 
   if (filename) {
-    return 'filename="' + filename + '"';
+    return 'filename="' + escapeHeaderParam(filename) + '"';
   }
 };
 
@@ -57567,13 +57579,17 @@ function notifyPurchase(purchases) {
         const round = getNextLottoRound();
         const totalGames = purchases.reduce((sum, p) => sum + p.numbers.length, 0);
         const sections = purchases.map((purchase, index) => {
-            const typeLabel = purchase.type === 'auto' ? '자동' : '수동';
+            const typeLabel = purchase.type === "auto" ? "자동" : "수동";
             const link = getCheckWinningLink(purchase.numbers, round);
-            const numbersText = purchase.numbers.map((nums, i) => `  ${i + 1}. \`${nums.join(', ')}\``).join('\n');
+            const numbersText = purchase.numbers
+                .map((nums, i) => `  ${i + 1}. \`${nums.join(", ")}\``)
+                .join("\n");
             return `*#${index + 1} (${typeLabel})*\n${numbersText}\n[당첨확인](${link})`;
         });
-        const message = `🎰 *제${round}회 로또 구매 완료*\n` + `총 ${totalGames}게임\n\n` + sections.join('\n\n');
-        console.log('[Telegram] Sending purchase notification');
+        const message = `🎰 *제${round}회 로또 구매 완료*\n` +
+            `총 ${totalGames}게임\n\n` +
+            sections.join("\n\n");
+        console.log("[Telegram] Sending purchase notification");
         yield sendMessage(message);
     });
 }
@@ -57582,13 +57598,17 @@ function notifyWinning(issueNumber, round, ranks) {
     return __awaiter$3(this, void 0, void 0, function* () {
         if (!isEnabled())
             return;
-        const winningGames = ranks.map((rank, index) => ({ rank, game: index + 1 })).filter(r => r.rank > 0);
+        const winningGames = ranks
+            .map((rank, index) => ({ rank, game: index + 1 }))
+            .filter((r) => r.rank > 0);
         if (winningGames.length === 0)
             return;
-        const rankEmojis = ['', '🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
-        const results = winningGames.map(g => `  ${rankEmojis[g.rank]} ${g.game}번 게임: ${g.rank}등 당첨!`).join('\n');
+        const rankEmojis = ["", "🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+        const results = winningGames
+            .map((g) => `  ${rankEmojis[g.rank]} ${g.game}번 게임: ${g.rank}등 당첨!`)
+            .join("\n");
         const message = `🎉 *제${round}회 당첨!*\n\n` + `${results}\n\n` + `Issue #${issueNumber}`;
-        console.log('[Telegram] Sending winning notification');
+        console.log("[Telegram] Sending winning notification");
         yield sendMessage(message);
     });
 }
@@ -57597,9 +57617,19 @@ function notifyPurchaseFailure(details, message) {
     return __awaiter$3(this, void 0, void 0, function* () {
         if (!isEnabled())
             return;
-        const notification = `⚠️ *로또 구매 실패*\n\n` + `${message}\n\n` + `현재 예치금: ${formatWon(details.currentBalance)}`;
-        console.log('[Telegram] Sending purchase failure notification');
+        const notification = `⚠️ *로또 구매 실패*\n\n` +
+            `${message}\n\n` +
+            `현재 예치금: ${formatWon(details.currentBalance)}`;
+        console.log("[Telegram] Sending purchase failure notification");
         yield sendMessage(notification);
+    });
+}
+function notifyWorkflowError(message) {
+    return __awaiter$3(this, void 0, void 0, function* () {
+        if (!isEnabled())
+            return;
+        console.log("[Telegram] Sending workflow error notification");
+        yield sendMessage(`🚨 로또 자동구매 오류\n\n${message}`);
     });
 }
 
@@ -57609,7 +57639,7 @@ function loadWorkflow(workflowFile) {
         try {
             const workflowModule = yield import(require$$5$5.pathToFileURL(resolvedPath).href);
             const workflow = workflowModule.default;
-            if (typeof workflow !== 'function') {
+            if (typeof workflow !== "function") {
                 throw new Error(`[Main] Invalid custom workflow export in "${workflowFile}". ` +
                     `Expected default export function.\n` +
                     `- ESM (.js/.mjs): export default async (api) => {}\n` +
@@ -57618,7 +57648,8 @@ function loadWorkflow(workflowFile) {
             return workflow;
         }
         catch (error) {
-            if (error instanceof Error && error.message.includes('module is not defined in ES module scope')) {
+            if (error instanceof Error &&
+                error.message.includes("module is not defined in ES module scope")) {
                 throw new Error(`[Main] Invalid custom workflow module format in "${workflowFile}".\n` +
                     `Detected CommonJS syntax (module.exports) in a .js file under an ESM package.\n` +
                     `Choose one of the following:\n` +
@@ -57635,24 +57666,24 @@ function run() {
         const purchases = []; // Track all successful purchases
         try {
             // Get inputs
-            const id = coreExports.getInput('dhlottery-id', { required: true });
-            const pwd = coreExports.getInput('dhlottery-password', { required: true });
-            const amount = parseInt(coreExports.getInput('game-count') || '5');
-            const workflowFile = coreExports.getInput('workflow-file');
-            console.log('[Main] Starting lotto purchase action');
+            const id = coreExports.getInput("dhlottery-id", { required: true });
+            const pwd = coreExports.getInput("dhlottery-password", { required: true });
+            const amount = parseInt(coreExports.getInput("game-count") || "5");
+            const workflowFile = coreExports.getInput("workflow-file");
+            console.log("[Main] Starting lotto purchase action");
             // Initialize browser and login
-            console.log('[Main] Initializing browser session');
+            console.log("[Main] Initializing browser session");
             yield session.init({
                 headless: true,
-                args: ['--no-sandbox']
+                args: ["--no-sandbox"],
             });
-            console.log('[Main] Logging in');
+            console.log("[Main] Logging in");
             yield session.login(id, pwd);
             // Initialize GitHub labels
-            console.log('[Main] Initializing GitHub labels');
+            console.log("[Main] Initializing GitHub labels");
             yield initLabels();
             // Check previous purchases for winning
-            console.log('[Main] Checking winning for previous purchases');
+            console.log("[Main] Checking winning for previous purchases");
             const winningResults = yield checkWinningIssues();
             // Send Telegram notifications for winning results
             for (const result of winningResults) {
@@ -57664,9 +57695,9 @@ function run() {
                     console.log(`[Main] Executing auto purchase: ${amt} games`);
                     const result = yield purchaseAuto(session, amt);
                     purchases.push({
-                        type: 'auto',
+                        type: "auto",
                         numbers: result,
-                        timestamp: new Date().toISOString()
+                        timestamp: new Date().toISOString(),
                     }); // Auto-track successful purchase
                     console.log(`[Main] Auto purchase successful: ${result.length} games`);
                     return result;
@@ -57675,9 +57706,9 @@ function run() {
                     console.log(`[Main] Executing manual purchase: ${numbers.length} games`);
                     const result = yield purchaseManual(session, numbers);
                     purchases.push({
-                        type: 'manual',
+                        type: "manual",
                         numbers: result,
-                        timestamp: new Date().toISOString()
+                        timestamp: new Date().toISOString(),
                     }); // Auto-track successful purchase
                     console.log(`[Main] Manual purchase successful: ${result.length} games`);
                     return result;
@@ -57685,14 +57716,14 @@ function run() {
                 generateExcluding: (exclude, count) => {
                     console.log(`[Main] Generating ${count} games excluding ${exclude.length} sets`);
                     return generateExcluding(exclude, count);
-                }
+                },
             };
             // Execute user workflow
             if (workflowFile) {
                 console.log(`[Main] Loading custom workflow from: ${workflowFile}`);
                 const workflow = yield loadWorkflow(workflowFile);
                 yield workflow(api);
-                console.log('[Main] Custom workflow completed');
+                console.log("[Main] Custom workflow completed");
             }
             else {
                 // Default: simple auto purchase
@@ -57702,27 +57733,20 @@ function run() {
             console.log(`[Main] All purchases completed: ${purchases.length} total purchases`);
         }
         catch (error) {
-            if (error instanceof Error) {
-                console.error('[Main] Workflow error:', error.message);
-                coreExports.setFailed(error.message);
-                if (isInsufficientBalanceError(error)) {
-                    try {
-                        yield createPurchaseFailureIssue(error.details, error.message);
-                    }
-                    catch (issueError) {
-                        console.error('[Main] Failed to create purchase failure issue:', issueError);
-                    }
-                    try {
-                        yield notifyPurchaseFailure(error.details, error.message);
-                    }
-                    catch (telegramError) {
-                        console.error('[Main] Failed to notify purchase failure via Telegram:', telegramError);
-                    }
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            console.error("[Main] Workflow error:", errorMessage);
+            coreExports.setFailed(errorMessage);
+            try {
+                if (error instanceof Error && isInsufficientBalanceError(error)) {
+                    yield createPurchaseFailureIssue(error.details, error.message);
+                    yield notifyPurchaseFailure(error.details, error.message);
+                }
+                else {
+                    yield notifyWorkflowError(errorMessage);
                 }
             }
-            else {
-                console.error('[Main] Workflow error:', error);
-                coreExports.setFailed(String(error));
+            catch (notificationError) {
+                console.error("[Main] Failed to notify workflow error via Telegram:", notificationError);
             }
             // Continue to create issues for successful purchases
         }
@@ -57744,9 +57768,9 @@ function run() {
                 console.log(`[Main] No successful purchases to create issue`);
             }
             // Close browser session
-            console.log('[Main] Closing browser session');
+            console.log("[Main] Closing browser session");
             yield session.close();
-            console.log('[Main] Action completed');
+            console.log("[Main] Action completed");
         }
     });
 }

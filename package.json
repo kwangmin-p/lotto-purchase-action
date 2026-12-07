@@ -7,7 +7,7 @@
   "license": "MIT",
   "packageManager": "npm@11.8.0",
   "scripts": {
-    "build": "rm -rf dist/**/**.js && rollup --config rollup.config.ts --configPlugin @rollup/plugin-typescript",
+    "build": "rimraf dist && rollup --config rollup.config.ts --configPlugin @rollup/plugin-typescript",
     "fix": "eslint src --fix && prettier --write \"src/**/*.{ts,tsx,js}\"",
     "lint": "tsc --noEmit && eslint src && prettier --check \"src/**/*.{ts,tsx,js}\"",
     "test": "node --import tsx --test src/core/password-expiry.test.ts",
@@ -31,6 +31,7 @@
     "eslint": "^9.39.2",
     "eslint-plugin-prettier": "^4.2.1",
     "prettier": "^2.8.8",
+    "rimraf": "^6.1.4",
     "rollup": "^3.30.0",
     "tslib": "^2.8.1",
     "tsx": "^4.23.1",

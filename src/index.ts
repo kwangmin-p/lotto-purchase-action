@@ -1,15 +1,25 @@
-import * as core from '@actions/core';
-import * as path from 'path';
-import { pathToFileURL } from 'url';
-import { BrowserSession } from './core/browser';
-import { purchaseAuto, purchaseManual } from './core/purchase';
-import { isInsufficientBalanceError } from './core/errors';
-import { generateExcluding } from './utils/numbers';
-import { initLabels, createConsolidatedIssue, createPurchaseFailureIssue, checkWinningIssues } from './github/issues';
-import { notifyPurchase, notifyPurchaseFailure, notifyWinning } from './telegram/notify';
+import * as core from "@actions/core";
+import * as path from "path";
+import { pathToFileURL } from "url";
+import { BrowserSession } from "./core/browser";
+import { purchaseAuto, purchaseManual } from "./core/purchase";
+import { isInsufficientBalanceError } from "./core/errors";
+import { generateExcluding } from "./utils/numbers";
+import {
+  initLabels,
+  createConsolidatedIssue,
+  createPurchaseFailureIssue,
+  checkWinningIssues,
+} from "./github/issues";
+import {
+  notifyPurchase,
+  notifyPurchaseFailure,
+  notifyWinning,
+  notifyWorkflowError,
+} from "./telegram/notify";
 
 interface PurchaseMetadata {
-  type: 'auto' | 'manual';
+  type: "auto" | "manual";
   numbers: number[][];
   timestamp: string;
 }
@@ -29,24 +39,27 @@ async function loadWorkflow(workflowFile: string): Promise<CustomWorkflow> {
     const workflowModule = await import(pathToFileURL(resolvedPath).href);
     const workflow = workflowModule.default;
 
-    if (typeof workflow !== 'function') {
+    if (typeof workflow !== "function") {
       throw new Error(
         `[Main] Invalid custom workflow export in "${workflowFile}". ` +
           `Expected default export function.\n` +
           `- ESM (.js/.mjs): export default async (api) => {}\n` +
-          `- CJS (.cjs): module.exports = async (api) => {}`
+          `- CJS (.cjs): module.exports = async (api) => {}`,
       );
     }
 
     return workflow as CustomWorkflow;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('module is not defined in ES module scope')) {
+    if (
+      error instanceof Error &&
+      error.message.includes("module is not defined in ES module scope")
+    ) {
       throw new Error(
         `[Main] Invalid custom workflow module format in "${workflowFile}".\n` +
           `Detected CommonJS syntax (module.exports) in a .js file under an ESM package.\n` +
           `Choose one of the following:\n` +
           `1) Keep .js and switch to ESM: export default async (api) => {}\n` +
-          `2) Keep CommonJS and rename file to .cjs: module.exports = async (api) => {}`
+          `2) Keep CommonJS and rename file to .cjs: module.exports = async (api) => {}`,
       );
     }
 
@@ -60,29 +73,29 @@ async function run() {
 
   try {
     // Get inputs
-    const id = core.getInput('dhlottery-id', { required: true });
-    const pwd = core.getInput('dhlottery-password', { required: true });
-    const amount = parseInt(core.getInput('game-count') || '5');
-    const workflowFile = core.getInput('workflow-file');
+    const id = core.getInput("dhlottery-id", { required: true });
+    const pwd = core.getInput("dhlottery-password", { required: true });
+    const amount = parseInt(core.getInput("game-count") || "5");
+    const workflowFile = core.getInput("workflow-file");
 
-    console.log('[Main] Starting lotto purchase action');
+    console.log("[Main] Starting lotto purchase action");
 
     // Initialize browser and login
-    console.log('[Main] Initializing browser session');
+    console.log("[Main] Initializing browser session");
     await session.init({
       headless: true,
-      args: ['--no-sandbox']
+      args: ["--no-sandbox"],
     });
 
-    console.log('[Main] Logging in');
+    console.log("[Main] Logging in");
     await session.login(id, pwd);
 
     // Initialize GitHub labels
-    console.log('[Main] Initializing GitHub labels');
+    console.log("[Main] Initializing GitHub labels");
     await initLabels();
 
     // Check previous purchases for winning
-    console.log('[Main] Checking winning for previous purchases');
+    console.log("[Main] Checking winning for previous purchases");
     const winningResults = await checkWinningIssues();
 
     // Send Telegram notifications for winning results
@@ -96,28 +109,34 @@ async function run() {
         console.log(`[Main] Executing auto purchase: ${amt} games`);
         const result = await purchaseAuto(session, amt);
         purchases.push({
-          type: 'auto',
+          type: "auto",
           numbers: result,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
         }); // Auto-track successful purchase
         console.log(`[Main] Auto purchase successful: ${result.length} games`);
         return result;
       },
       purchaseManual: async (numbers: number[][]) => {
-        console.log(`[Main] Executing manual purchase: ${numbers.length} games`);
+        console.log(
+          `[Main] Executing manual purchase: ${numbers.length} games`,
+        );
         const result = await purchaseManual(session, numbers);
         purchases.push({
-          type: 'manual',
+          type: "manual",
           numbers: result,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
         }); // Auto-track successful purchase
-        console.log(`[Main] Manual purchase successful: ${result.length} games`);
+        console.log(
+          `[Main] Manual purchase successful: ${result.length} games`,
+        );
         return result;
       },
       generateExcluding: (exclude: number[][], count: number) => {
-        console.log(`[Main] Generating ${count} games excluding ${exclude.length} sets`);
+        console.log(
+          `[Main] Generating ${count} games excluding ${exclude.length} sets`,
+        );
         return generateExcluding(exclude, count);
-      }
+      },
     };
 
     // Execute user workflow
@@ -125,35 +144,34 @@ async function run() {
       console.log(`[Main] Loading custom workflow from: ${workflowFile}`);
       const workflow = await loadWorkflow(workflowFile);
       await workflow(api);
-      console.log('[Main] Custom workflow completed');
+      console.log("[Main] Custom workflow completed");
     } else {
       // Default: simple auto purchase
       console.log(`[Main] Running default auto purchase: ${amount} games`);
       await api.purchaseAuto(amount);
     }
 
-    console.log(`[Main] All purchases completed: ${purchases.length} total purchases`);
+    console.log(
+      `[Main] All purchases completed: ${purchases.length} total purchases`,
+    );
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('[Main] Workflow error:', error.message);
-      core.setFailed(error.message);
+    const errorMessage = error instanceof Error ? error.message : String(error);
 
-      if (isInsufficientBalanceError(error)) {
-        try {
-          await createPurchaseFailureIssue(error.details, error.message);
-        } catch (issueError) {
-          console.error('[Main] Failed to create purchase failure issue:', issueError);
-        }
+    console.error("[Main] Workflow error:", errorMessage);
+    core.setFailed(errorMessage);
 
-        try {
-          await notifyPurchaseFailure(error.details, error.message);
-        } catch (telegramError) {
-          console.error('[Main] Failed to notify purchase failure via Telegram:', telegramError);
-        }
+    try {
+      if (error instanceof Error && isInsufficientBalanceError(error)) {
+        await createPurchaseFailureIssue(error.details, error.message);
+        await notifyPurchaseFailure(error.details, error.message);
+      } else {
+        await notifyWorkflowError(errorMessage);
       }
-    } else {
-      console.error('[Main] Workflow error:', error);
-      core.setFailed(String(error));
+    } catch (notificationError) {
+      console.error(
+        "[Main] Failed to notify workflow error via Telegram:",
+        notificationError,
+      );
     }
     // Continue to create issues for successful purchases
   } finally {
@@ -161,8 +179,13 @@ async function run() {
     if (purchases.length > 0) {
       try {
         await createConsolidatedIssue(purchases);
-        const totalGames = purchases.reduce((sum, p) => sum + p.numbers.length, 0);
-        console.log(`[Main] Created consolidated issue for ${purchases.length} purchases (${totalGames} total games)`);
+        const totalGames = purchases.reduce(
+          (sum, p) => sum + p.numbers.length,
+          0,
+        );
+        console.log(
+          `[Main] Created consolidated issue for ${purchases.length} purchases (${totalGames} total games)`,
+        );
 
         // Send Telegram notification for purchases
         await notifyPurchase(purchases);
@@ -174,10 +197,10 @@ async function run() {
     }
 
     // Close browser session
-    console.log('[Main] Closing browser session');
+    console.log("[Main] Closing browser session");
     await session.close();
 
-    console.log('[Main] Action completed');
+    console.log("[Main] Action completed");
   }
 }
 
